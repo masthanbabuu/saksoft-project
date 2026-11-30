@@ -1,6 +1,7 @@
 """Starter tests. They show the style: one behaviour per test, named
 test_<unit>_<condition>_<expected> (Playbook TST-11)."""
 
+import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
@@ -33,7 +34,19 @@ def test_request_id_is_returned_and_reused():
     assert response.headers["X-Request-ID"] == "abc-123"
 
 
-def test_ask_without_sources_says_i_dont_know():
+def test_ask_without_sources_says_i_dont_know(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from app.services import document_retrieval
+
+    connection = MagicMock()
+    connection.__enter__.return_value.execute.return_value.fetchall.return_value = []
+    monkeypatch.setattr(
+        document_retrieval.psycopg,
+        "connect",
+        lambda **kwargs: connection,
+    )
+
     response = client.post("/ask", json={"question": "What is the loan limit?"})
     assert response.status_code == 200
     assert response.json()["answer"].startswith("I don't know")
@@ -71,7 +84,8 @@ def test_ask_response_includes_source_passage(monkeypatch):
 
     expected_passage = "Standard parcels are delivered within 3 working days."
 
-    def fake_answer_question(question):
+    def fake_answer_question(question, *, role):
+        assert role == "reader"
         return AskResponse(
             answer="Standard parcels take 3 working days.",
             citations=[
@@ -101,7 +115,7 @@ def test_ask_response_includes_source_passage(monkeypatch):
 def test_unhandled_error_returns_safe_response_with_request_id(monkeypatch):
     from app.routers import ask as ask_router
 
-    def raise_error(question):
+    def raise_error(question, *, role):
         raise RuntimeError("database password must not be exposed")
 
     monkeypatch.setattr(ask_router.answering, "answer_question", raise_error)
@@ -151,6 +165,7 @@ def test_api_docs_are_disabled_in_production(monkeypatch):
 
     production_settings = Settings(
         app_environment="production",
+        session_secret_key=SecretStr("test-session-secret-key"),
         postgres_password=SecretStr("test-only"),
         llm_base_url="https://example.com",
         llm_model="test-model",
@@ -179,3 +194,19 @@ def test_ready_dependency_failure_returns_503(monkeypatch):
         "status": "not ready",
         "problems": "database unavailable",
     }
+
+
+@pytest.fixture(autouse=True)
+def authenticated_test_user():
+    from app.main import app
+    from app.services.auth_security import (
+        AuthenticatedUser,
+        get_current_user,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(id=1, role="reader")
+
+    try:
+        yield
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
