@@ -2,13 +2,14 @@
 
 import secrets
 from hmac import compare_digest
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from app.services import answering
-from app.services.auth_security import require_reader
+from app.services.auth_security import AuthenticatedUser, require_reader
 
 router = APIRouter(dependencies=[Depends(require_reader)])
 templates = Jinja2Templates(directory="app/templates")
@@ -33,6 +34,7 @@ def knowledge_page(request: Request) -> HTMLResponse:
 @router.post("/knowledge/ask", response_class=HTMLResponse)
 def knowledge_ask(
     request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_reader)],
     question: str = Form(min_length=1, max_length=2000),
     csrf_token: str = Form(min_length=1),
 ) -> HTMLResponse:
@@ -47,7 +49,7 @@ def knowledge_ask(
     if not question.strip():
         raise HTTPException(status_code=422, detail="Please enter a question.")
 
-    result = answering.answer_question(question.strip())
+    result = answering.answer_question(question.strip(), role=user.role)
 
     return templates.TemplateResponse(
         request=request,

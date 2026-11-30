@@ -69,7 +69,8 @@ def test_knowledge_returns_answer_and_citations(monkeypatch):
     )
     assert token_match is not None
 
-    def fake_answer_question(question):
+    def fake_answer_question(question, *, role):
+        assert role == "reader"
         assert question == "What is the company policy?"
         return AskResponse(
             answer="The policy allows remote work.",
@@ -113,7 +114,8 @@ def test_knowledge_escapes_script_tags(monkeypatch):
 
     script_payload = "<script>alert('xss')</script>"
 
-    def fake_answer_question(question):
+    def fake_answer_question(question, *, role):
+        assert role == "reader"
         return AskResponse(answer=script_payload, citations=[])
 
     monkeypatch.setattr(

@@ -3,6 +3,7 @@
 import tiktoken
 
 from app.models.schemas import AskResponse, Citation
+from app.services.document_retrieval import retrieve_answer
 
 _ENCODING = tiktoken.get_encoding("cl100k_base")
 
@@ -99,9 +100,6 @@ def ask(
     return AskResponse(answer=draft.answer.strip(), citations=citations)
 
 
-def answer_question(question: str) -> AskResponse:
-    """Keep the existing API route safe until real dependencies are connected."""
-    return AskResponse(
-        answer="I don't know. No sources are available yet.",
-        citations=[],
-    )
+def answer_question(question: str, *, role: str) -> AskResponse:
+    """Retrieve documents using the authenticated user's role."""
+    return retrieve_answer(question, role)
